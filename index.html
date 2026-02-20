@@ -1154,7 +1154,7 @@ let registros = JSON.parse(localStorage.getItem('asistencia_registros') || '[]')
 let qrInstance = null;
 
 // URL Google Sheets
-const SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwRb8gbg5BVXEeGZrJ6pDdKyVtz9UQz2J6yHYpbZSISuQdMHIelsVuSSBxmBt9Y2oHi/exec';
+const SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzivW_LaUWdksPhUtoa5jQs2WMz1eKz1j8v9ODat_8kv0NYkVmuRVjxzQ1Sw_e6d7c7/exec';
 
 // ══════════════════════════════════════
 //  RELOJ EN VIVO
@@ -1294,8 +1294,8 @@ function guardarEnSheets(reg) {
       dni:    reg.dni,
       cargo:  reg.cargo,
       tipo:   reg.tipo,
-      hora:   reg.hora,
-      fecha:  reg.fecha
+      hora:   "'" + reg.hora,   // Apostrofe para forzar texto en Sheets
+      fecha:  "'" + reg.fecha   // Apostrofe para forzar texto en Sheets
     });
 
     const iframe = document.createElement('iframe');
@@ -1451,10 +1451,22 @@ async function cargarDesdeSheets() {
     const data = await res.json();
     if (data.ok && data.registros) {
       // Reemplazar completamente con datos de Sheets (fuente de verdad)
-      registros = data.registros.reverse().map((r, i) => ({
-        ...r,
-        id: Date.now() + i
-      }));
+      registros = data.registros.reverse().map((r, i) => {
+        // Corregir fecha si viene en formato ISO de Google Sheets
+        let fecha = r.fecha;
+        if (fecha && fecha.includes('T')) {
+          const d = new Date(fecha);
+          fecha = String(d.getDate()).padStart(2,'0') + '/' +
+                  String(d.getMonth()+1).padStart(2,'0') + '/' +
+                  d.getFullYear();
+        }
+        let hora = r.hora;
+        if (hora && hora.includes('T')) {
+          const d = new Date(hora);
+          hora = d.toLocaleTimeString('es-PE', { hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:true });
+        }
+        return { ...r, fecha, hora, id: Date.now() + i };
+      });
       localStorage.setItem('asistencia_registros', JSON.stringify(registros));
     }
   } catch(e) {
@@ -1511,13 +1523,31 @@ function renderRegistros() {
   `).join('');
 }
 
-function borrarRegistro(id) {
-  if (!confirm('¿Eliminar este registro? Se eliminará solo en este dispositivo.')) return;
+async function borrarRegistro(id) {
+  if (!confirm('¿Eliminar este registro? Se eliminará en todos los dispositivos.')) return;
+
+  const reg = registros.find(r => r.id === id);
   registros = registros.filter(r => r.id !== id);
   localStorage.setItem('asistencia_registros', JSON.stringify(registros));
   renderCalendario();
   renderRegistros();
-  mostrarToast('Registro eliminado localmente', 'ok');
+  mostrarToast('Eliminando registro...', 'ok');
+
+  // Eliminar también en Google Sheets
+  if (reg && reg.fila) {
+    try {
+      const iframe = document.createElement('iframe');
+      iframe.style.display = 'none';
+      iframe.src = `${SHEETS_URL}?action=eliminar&fila=${reg.fila}`;
+      document.body.appendChild(iframe);
+      setTimeout(() => {
+        document.body.removeChild(iframe);
+        mostrarToast('Eliminado en todos los dispositivos ✓', 'ok');
+      }, 2000);
+    } catch(e) {
+      console.error('Error al eliminar en Sheets:', e);
+    }
+  }
 }
 
 function limpiarRegistros() {
