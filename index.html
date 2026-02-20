@@ -1154,7 +1154,7 @@ let registros = JSON.parse(localStorage.getItem('asistencia_registros') || '[]')
 let qrInstance = null;
 
 // URL Google Sheets
-const SHEETS_URL = 'https://script.google.com/macros/s/AKfycbyj-tUYmr4JXLpShdTIKcI1W9GJvHlrIqX3QKfoeu3k2uyn08ol85X7fiTRHthXjEH_/exec';
+const SHEETS_URL = 'https://script.google.com/macros/s/AKfycbwRb8gbg5BVXEeGZrJ6pDdKyVtz9UQz2J6yHYpbZSISuQdMHIelsVuSSBxmBt9Y2oHi/exec';
 
 // ══════════════════════════════════════
 //  RELOJ EN VIVO
@@ -1192,7 +1192,7 @@ function switchTab(tab) {
   document.getElementById('panel-' + tab).classList.add('active');
 
   if (tab !== 'scan' && scannerActivo) detenerScanner();
-  if (tab === 'registros') { renderCalendario(); renderRegistros(); }
+  if (tab === 'registros') { cargarDesdeSheets(); }
 }
 
 // ══════════════════════════════════════
@@ -1442,6 +1442,30 @@ function calVerTodos() {
 // ══════════════════════════════════════
 //  REGISTROS
 // ══════════════════════════════════════
+async function cargarDesdeSheets() {
+  try {
+    const res = await fetch(`${SHEETS_URL}?action=obtener`, { redirect: 'follow' });
+    const data = await res.json();
+    if (data.ok && data.registros) {
+      // Combinar con registros locales evitando duplicados por nombre+hora+fecha
+      const claves = new Set(registros.map(r => r.nombre + r.hora + r.fecha));
+      data.registros.forEach((r, i) => {
+        const clave = r.nombre + r.hora + r.fecha;
+        if (!claves.has(clave)) {
+          r.id = Date.now() + i;
+          registros.unshift(r);
+          claves.add(clave);
+        }
+      });
+      localStorage.setItem('asistencia_registros', JSON.stringify(registros));
+    }
+  } catch(e) {
+    console.log('Sin conexión, usando datos locales');
+  }
+  renderCalendario();
+  renderRegistros();
+}
+
 function renderRegistros() {
   const lista = document.getElementById('registrosList');
 
